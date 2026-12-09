@@ -64,3 +64,194 @@ db_cuentas_por_pagar (PostgreSQL 15)
         |
         |-- Documento (id_tarea, ...)
         `-- RecordatorioEvento (id_evento, id_tarea, titulo, fecha_evento, alerta_enviada)
+
+## Requisitos previos
+
+Antes de instalar, compruebe que tenga:
+
+| Herramienta | Versión | Para qué se usa |
+| :--- | :--- | :--- |
+| **Git** | Cualquiera reciente | Descargar el repositorio |
+| **Docker Desktop** | Con Docker Compose v2 | Base de datos PostgreSQL y API |
+| **Node.js** | 22 | Servidor de desarrollo del frontend |
+| **Google Chrome** | Reciente | Solo para las pruebas E2E |
+
+> Docker Desktop debe estar **abierto y en ejecución** (ícono con el estado "Engine running") antes de usar los comandos de `docker compose`.
+
+## Instalación
+
+**1. Descargue el repositorio**
+
+```bash
+git clone https://github.com/LuzM-08/dashadmin-tip.git
+cd <carpeta-del-repositorio>
+```
+
+**2. Crea el archivo de variables del backend**
+
+```bash
+# Windows (PowerShell o CMD)
+copy backend\.env.example backend\.env
+
+# macOS / Linux
+cp backend/.env.example backend/.env
+```
+
+Revise el archivo `backend/.env` y ajuste los valores si hace falta (conexión a la base de datos, `JWT_SECRET`, correo). Para desarrollo local sirven los valores de ejemplo.
+
+> Si ejecuta comandos de Prisma **fuera de Docker**, la base de datos se alcanza en `localhost`; dentro de Docker, con el nombre interno del servicio (`postgres`).
+
+**3. Cree el archivo de variables del frontend**
+
+```bash
+# Windows
+copy frontend\.env.example frontend\.env
+
+# macOS / Linux
+cp frontend/.env.example frontend/.env
+```
+
+**4. Instale las dependencias del frontend**
+
+```bash
+cd frontend
+npm install
+cd ..
+```
+
+## Ejecución en desarrollo
+
+**1. Levante la base de datos y la API (Docker)**
+
+Desde la raíz del repositorio:
+
+```bash
+docker compose up -d
+```
+
+Esto inicia PostgreSQL, la API (`http://localhost:4000`) y Mailpit, que recibe los correos de desarrollo. Para comprobar que todo está arriba:
+
+```bash
+docker compose ps
+```
+
+**2. Prepare la base de datos (solo la primera vez)**
+
+```bash
+docker compose exec app-node npm run db:deploy
+docker compose exec app-node npm run db:seed
+```
+
+El primer comando crea las tablas y el segundo carga roles, permisos, los cinco módulos y los datos de demostración.
+
+**3. Levante el frontend**
+
+```bash
+cd frontend
+npm run dev
+```
+
+Abra `http://localhost:5173` en el navegador. Ese puerto es fijo: si está ocupado, Vite falla en lugar de usar otro.
+
+**4. Inicie sesión**
+
+El seed de demostración crea estas cuentas, todas con la contraseña `ApDemo2026!`:
+
+| Rol | Correo | Acceso |
+| :--- | :--- | :--- |
+| Jefatura | `jefatura.ap@empresa.local` | Completo, incluida la administración de usuarios |
+| Analista | `diego.fuentes@empresa.local` | Tareas, documentos y recordatorios |
+| Analista | `valentina.soto@empresa.local` | Tareas, documentos y recordatorios |
+| Visor | `rodrigo.paredes@empresa.local` | Solo lectura |
+
+> Estas cuentas y su contraseña son **solo para desarrollo**. El seed de demostración se niega a correr con `NODE_ENV=production`.
+
+## Comandos útiles
+
+| Acción | Comando |
+| :--- | :--- |
+| Ver el estado de los servicios | `docker compose ps` |
+| Ver los registros de la API | `docker compose logs -f app-node` |
+| Reiniciar la API tras cambiar código | `docker compose restart app-node` |
+| Detener todo | `docker compose down` |
+| Reconstruir tras cambiar dependencias | `docker compose down` y luego `docker compose up -d --build -V` |
+| Recargar permisos nuevos | `docker compose exec app-node npm run db:seed` |
+
+## Pruebas automatizadas (E2E)
+
+El repositorio incluye una suite con **Selenium y Mocha** (84 casos) en la carpeta `e2e/`. Verifica el login, los permisos por rol y los flujos de tareas, módulos, documentos, eventos y usuarios.
+
+**Preparación.** Los inicios de sesión de la suite superan el límite normal de 10 intentos por IP cada 15 minutos. Para el entorno de desarrollo, agregue esta variable al servicio `app-node` del `docker-compose.yml` y recréelo:
+
+```yaml
+environment:
+  RATE_LIMIT_AUTH: "1000"
+```
+
+```bash
+docker compose up -d
+```
+
+> No use `RATE_LIMIT_AUTH` en producción: esa protección frena los intentos de adivinar contraseñas.
+
+**Ejecución.** Con la API en el puerto 4000 y el frontend en el 5173:
+
+```bash
+cd e2e
+npm install
+copy .env.example .env      # en macOS/Linux: cp .env.example .env
+npm run test:humo           # prueba rápida (18 casos)
+npm test                    # suite completa (84 casos)
+```
+
+| Comando | Qué hace |
+| :--- | :--- |
+| `npm run test:humo` | Solo los 18 casos marcados como humo |
+| `npm test` | Los 84 casos, con Chrome sin ventana |
+| `npm run test:visible` | Todos los casos con el navegador visible, para depurar |
+| `npm run test:informe` | Todos los casos y un informe HTML en `e2e/informes/informe-e2e` |
+
+Si un caso falla, se guarda una captura de pantalla en `e2e/capturas/`. Las pruebas crean datos con el prefijo `E2E`, que borran o desactivan al terminar; las cuentas de demostración no se modifican.
+
+## Despliegue en producción
+
+La producción usa `docker-compose.prod.yml` con cuatro servicios: PostgreSQL, la API, el frontend (nginx) y Caddy, que entrega HTTPS en los puertos 80 y 443.
+
+1. Copie `.env.prod.example` a `.env.prod` y completa los valores. El backend se niega a arrancar con un `JWT_SECRET` de menos de 32 caracteres o con `CORS_ORIGIN` igual a `*`.
+2. Elija el modo de HTTPS con `TLS_MODO`: `letsencrypt` (con nombre DNS real), `interno` (por IP, con advertencia del navegador) o `archivos` (certificados propios).
+3. Levante los servicios y carga los datos base:
+
+```powershell
+function dc { docker compose -f docker-compose.prod.yml --env-file .env.prod @args }
+dc up -d --build
+dc exec -e ADMIN_EMAIL=correo@tuempresa.cl -e "ADMIN_NAME=Nombre Apellido" -e "ADMIN_PASSWORD=una-clave-larga-y-unica" app-node node prisma/seed.prod.js
+```
+
+Esto crea la primera jefatura. La contraseña debe tener al menos 12 caracteres, con letras y números.
+
+> **Nunca suba `.env.prod` al repositorio.** 
+
+## Estructura del repositorio
+
+```text
+├── backend/        API REST (Node, Express, Prisma): prisma/, src/
+├── frontend/       SPA (React, Vite, Tailwind): src/, nginx/
+├── caddy/          Configuración de HTTPS en producción
+├── certs/          Certificados propios, si se usan
+├── docs/           Guías de despliegue y de HTTPS/DNS
+├── e2e/            Pruebas automatizadas con Selenium y Mocha
+└── docker-compose.prod.yml
+```
+
+## Problemas frecuentes
+
+| Síntoma | Causa probable | Qué hacer |
+| :--- | :--- | :--- |
+| `failed to connect to the docker API` | Docker Desktop no está en ejecución | Abrirlo y esperar a "Engine running" |
+| `no configuration file provided` | Comando ejecutado fuera de la raíz | Ir a la carpeta con el `docker-compose.yml` |
+| Login con "Credenciales inválidas" en las cuentas demo | El seed no se ejecutó | `docker compose exec app-node npm run db:seed` |
+| `GET /api/...` devuelve 404 tras cambiar código | La API no recargó | `docker compose restart app-node` |
+| `Cannot find module ...` | Volumen de `node_modules` desactualizado | `docker compose down` y `docker compose up -d --build -V` |
+| Prisma `P1001` (no alcanza `postgres:5432`) | El `.env` se usa fuera de Docker | Usar `localhost` como host en ese `.env` |
+| Error `429 Demasiados intentos` al correr las pruebas | `RATE_LIMIT_AUTH` no llegó al contenedor | Agregarla al servicio y ejecutar `docker compose up -d` |
+| `curl -H` falla en PowerShell | `curl` es un alias de `Invoke-WebRequest` | Usar `Invoke-RestMethod` o `curl.exe` |
