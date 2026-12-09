@@ -239,7 +239,7 @@ Esto crea la primera jefatura. La contraseña debe tener al menos 12 caracteres,
 ├── frontend/       SPA (React, Vite, Tailwind): src/, nginx/
 ├── caddy/          Configuración de HTTPS en producción
 ├── certs/          Certificados propios, si se usan
-├── docs/           Guías de despliegue y de HTTPS/DNS
+├── docs/           Documentación, informe final y elementos relacionados al proyecto
 ├── e2e/            Pruebas automatizadas con Selenium y Mocha
 └── docker-compose.prod.yml
 ```
