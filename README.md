@@ -64,6 +64,7 @@ db_cuentas_por_pagar (PostgreSQL 15)
         |
         |-- Documento (id_tarea, ...)
         `-- RecordatorioEvento (id_evento, id_tarea, titulo, fecha_evento, alerta_enviada)
+```
 
 ## Requisitos previos
 
