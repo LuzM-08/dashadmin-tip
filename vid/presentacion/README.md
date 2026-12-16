@@ -1,5 +1,5 @@
-# Proyecto: Dashboard Administrativo - Video presentación
+# Proyecto: Dashboard Administrativo - Presentación
 
 **Link al video de YouTube:**
 
-[![YouTube](https://img.shields.io/badge/white?logo=youtube&logoColor=FF0000&labelColor=white)](https://youtu.be/DsqUkYjhcLA)
+[![YouTube](https://img.shields.io/badge/Plataforma-YouTube-FF0000?logo=youtube&logoColor=white)](https://youtu.be/DsqUkYjhcLA)
