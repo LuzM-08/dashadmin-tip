@@ -1,5 +1,3 @@
-<div align="center">
-
 # Proyecto: Dashboard Administrativo - Cuentas por Pagar
 
 **Documentación, acceso y rastreabilidad**
@@ -85,10 +83,12 @@ Antes de instalar, compruebe que tenga:
 
 ```bash
 git clone https://github.com/LuzM-08/dashadmin-tip.git
-cd <carpeta-del-repositorio>
+cd dashadmin-tip
 ```
 
-**2. Crea el archivo de variables del backend**
+**2. Cree el archivo de variables del backend (opcional con Docker)**
+
+El contenedor de la API toma su configuración (base de datos, `JWT_SECRET`, correo y puertos) del `docker-compose.yml`, así que para ejecutar con Docker este archivo no es necesario. Créelo solo si va a ejecutar Prisma o el backend **fuera de Docker**:
 
 ```bash
 # Windows (PowerShell o CMD)
@@ -98,9 +98,9 @@ copy backend\.env.example backend\.env
 cp backend/.env.example backend/.env
 ```
 
-Revise el archivo `backend/.env` y ajuste los valores si hace falta (conexión a la base de datos, `JWT_SECRET`, correo). Para desarrollo local sirven los valores de ejemplo.
+Los valores de ejemplo coinciden con los del `docker-compose.yml` de desarrollo, con `localhost` como host de la base y del correo.
 
-> Si ejecuta comandos de Prisma **fuera de Docker**, la base de datos se alcanza en `localhost`; dentro de Docker, con el nombre interno del servicio (`postgres`).
+> Dentro de Docker, la API alcanza la base de datos con el nombre del servicio (`postgres`); desde su equipo, en `localhost:5432`.
 
 **3. Cree el archivo de variables del frontend**
 
@@ -130,7 +130,7 @@ Desde la raíz del repositorio:
 docker compose up -d
 ```
 
-Esto inicia PostgreSQL, la API (`http://localhost:4000`) y Mailpit, que recibe los correos de desarrollo. Para comprobar que todo está arriba:
+Esto inicia PostgreSQL (puerto 5432), la API (`http://localhost:4000`) y Mailpit, que recibe los correos de desarrollo y cuya bandeja web está en `http://localhost:8025`. La primera vez se construye la imagen de la API y puede tardar unos minutos. Para comprobar que todo está arriba:
 
 ```bash
 docker compose ps
@@ -167,6 +167,20 @@ El seed de demostración crea estas cuentas, todas con la contraseña `ApDemo202
 
 > Estas cuentas y su contraseña son **solo para desarrollo**. El seed de demostración se niega a correr con `NODE_ENV=production`.
 
+## Conectarse a la base de datos con un cliente
+
+PostgreSQL publica el puerto 5432 en su equipo, así que puede abrir la base con DBeaver, pgAdmin o `psql`:
+
+| Campo | Valor |
+| :--- | :--- |
+| Host | `localhost` |
+| Puerto | `5432` |
+| Base de datos | `cuentas_por_pagar_db` |
+| Usuario | `admin_ap` |
+| Contraseña | `ap_password2026` |
+
+> Son credenciales de **desarrollo**, definidas en el `docker-compose.yml`. No las reutilice en producción. Si ya tiene un PostgreSQL instalado en su equipo, el puerto 5432 estará ocupado: cambie la línea `"5432:5432"` del compose por `"5433:5432"` y conéctese al 5433.
+
 ## Comandos útiles
 
 | Acción | Comando |
@@ -174,24 +188,18 @@ El seed de demostración crea estas cuentas, todas con la contraseña `ApDemo202
 | Ver el estado de los servicios | `docker compose ps` |
 | Ver los registros de la API | `docker compose logs -f app-node` |
 | Reiniciar la API tras cambiar código | `docker compose restart app-node` |
-| Detener todo | `docker compose down` |
+| Detener todo conservando los datos | `docker compose down` |
+| Detener todo y **borrar la base de datos** | `docker compose down -v` |
 | Reconstruir tras cambiar dependencias | `docker compose down` y luego `docker compose up -d --build -V` |
 | Recargar permisos nuevos | `docker compose exec app-node npm run db:seed` |
+
+> `docker compose down -v` elimina el volumen `pgdata`. Después de usarlo hay que repetir `db:deploy` y `db:seed`.
 
 ## Pruebas automatizadas (E2E)
 
 El repositorio incluye una suite con **Selenium y Mocha** (84 casos) en la carpeta `e2e/`. Verifica el login, los permisos por rol y los flujos de tareas, módulos, documentos, eventos y usuarios.
 
-**Preparación.** Los inicios de sesión de la suite superan el límite normal de 10 intentos por IP cada 15 minutos. Para el entorno de desarrollo, agregue esta variable al servicio `app-node` del `docker-compose.yml` y recréelo:
-
-```yaml
-environment:
-  RATE_LIMIT_AUTH: "1000"
-```
-
-```bash
-docker compose up -d
-```
+**Preparación.** Los inicios de sesión de la suite superan el límite normal de 10 intentos por IP cada 15 minutos. El `docker-compose.yml` de desarrollo ya define `RATE_LIMIT_AUTH=1000` en el servicio `app-node`, por lo que no hay que configurar nada. Si aparece el error `429`, recree el contenedor con `docker compose up -d`.
 
 > No use `RATE_LIMIT_AUTH` en producción: esa protección frena los intentos de adivinar contraseñas.
 
@@ -218,9 +226,9 @@ Si un caso falla, se guarda una captura de pantalla en `e2e/capturas/`. Las prue
 
 La producción usa `docker-compose.prod.yml` con cuatro servicios: PostgreSQL, la API, el frontend (nginx) y Caddy, que entrega HTTPS en los puertos 80 y 443.
 
-1. Copie `.env.prod.example` a `.env.prod` y completa los valores. El backend se niega a arrancar con un `JWT_SECRET` de menos de 32 caracteres o con `CORS_ORIGIN` igual a `*`.
+1. Copie `.env.prod.example` a `.env.prod` y complete los valores. El backend se niega a arrancar con un `JWT_SECRET` de menos de 32 caracteres o con `CORS_ORIGIN` igual a `*`.
 2. Elija el modo de HTTPS con `TLS_MODO`: `letsencrypt` (con nombre DNS real), `interno` (por IP, con advertencia del navegador) o `archivos` (certificados propios).
-3. Levante los servicios y carga los datos base:
+3. Levante los servicios y cargue los datos base:
 
 ```powershell
 function dc { docker compose -f docker-compose.prod.yml --env-file .env.prod @args }
@@ -254,5 +262,7 @@ Esto crea la primera jefatura. La contraseña debe tener al menos 12 caracteres,
 | `GET /api/...` devuelve 404 tras cambiar código | La API no recargó | `docker compose restart app-node` |
 | `Cannot find module ...` | Volumen de `node_modules` desactualizado | `docker compose down` y `docker compose up -d --build -V` |
 | Prisma `P1001` (no alcanza `postgres:5432`) | El `.env` se usa fuera de Docker | Usar `localhost` como host en ese `.env` |
-| Error `429 Demasiados intentos` al correr las pruebas | `RATE_LIMIT_AUTH` no llegó al contenedor | Agregarla al servicio y ejecutar `docker compose up -d` |
+| `port is already allocated` (5432, 4000 u 8025) | Otro programa usa ese puerto | Cerrarlo, o cambiar el puerto del lado izquierdo en el `docker-compose.yml` |
+| Las cuentas demo y los datos desaparecieron | Se borró el volumen con `docker compose down -v` | Repetir `db:deploy` y `db:seed` |
+| Error `429 Demasiados intentos` al correr las pruebas | El contenedor conserva el contador de intentos | Recrearlo con `docker compose up -d` |
 | `curl -H` falla en PowerShell | `curl` es un alias de `Invoke-WebRequest` | Usar `Invoke-RestMethod` o `curl.exe` |
